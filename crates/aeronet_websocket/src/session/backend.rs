@@ -125,8 +125,16 @@ pub mod wasm {
             }
             .ok_or(SessionError::FrontendClosed)?;
 
+            // `packet` borrows the wasm linear memory, which is a `SharedArrayBuffer`
+            // on a multi-threaded (`-Ctarget-feature=+atomics`) build. Browsers reject
+            // `WebSocket.send()` on a shared-memory-backed view ("The provided
+            // ArrayBufferView value must not be shared"), so `send_with_u8_array`, which
+            // passes such a view, silently fails every send there. Copy into a fresh,
+            // JS-owned (non-shared) buffer before sending.
+            let array = Uint8Array::new_with_length(packet.len() as u32);
+            array.copy_from(&packet);
             socket
-                .send_with_u8_array(&packet)
+                .send_with_array_buffer(&array.buffer())
                 .map_err(JsError::from)
                 .map_err(SessionError::Send)?;
         }
